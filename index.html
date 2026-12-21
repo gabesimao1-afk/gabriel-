@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ISMAEL - estrutura armada</title>
+<meta name="claude:search" content="Visualizador 3D de uma estrutura de concreto armado com sapatas, pilares, vigas e armaduras, separada por pavimentos. O visitante gira, aproxima, liga e desliga armaduras e pavimentos e toca numa peça para ver o nome. Parece um visualizador BIM/IFC simples para celular, com barra de controles na parte de baixo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef2ff,#0a0d18);--ink:light-dark(#0b1020,#e8ecff);--strip:#1240e0;--panel:light-dark(#ffffff,#141a2e);--line:light-dark(#c9d3f5,#26304f);--mut:light-dark(#4a5578,#9aa6cf)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--strip);color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+header h1{font:600 22px/1.1 "Space Grotesk",sans-serif;margin:0}
+header span{font-size:13px;opacity:.85}
+</style>
+<header><h1>ISMAEL · estrutura armada</h1><span>Sapatas, pilares, vigas e armaduras · modelo IFC</span></header>
+
+<style>
+#view{position:relative;flex:1;min-height:0}
+#c{width:100%;height:100%;display:block;touch-action:none}
+#load{position:absolute;inset:auto 12px 12px auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;color:var(--mut)}
+#pick{position:absolute;left:12px;top:12px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--strip);border-radius:6px;padding:8px 12px;font-size:14px;max-width:70%;display:none}
+#pick b{font:600 18px "Space Grotesk",sans-serif;display:block}
+</style>
+<div id="view"><canvas id="c"></canvas><div id="pick"></div><div id="load">Carregando modelo…</div></div>
+
+<style>
+nav{background:var(--panel);border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
+.row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.row::-webkit-scrollbar{display:none}
+button,a.btn{flex:none;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font:600 14px Inter,sans-serif;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+button[aria-pressed=true]{background:var(--strip);border-color:var(--strip);color:#fff}
+button:focus-visible,a.btn:focus-visible{outline:3px solid #7fa0ff;outline-offset:2px}
+.lbl{font-size:13px;color:var(--mut);align-self:center;flex:none;padding-right:4px}
+</style>
+<nav>
+  <div class="row" id="levels"><span class="lbl">Pavimentos</span></div>
+  <div class="row">
+    <button id="bArm" aria-pressed="true">Armaduras</button>
+    <button id="bConc" aria-pressed="false">Concreto transparente</button>
+    <button id="bFit">Centralizar</button>
+    <a class="btn" href="ISMAEL_Estrutura_Armada.ifc" target="_blank" rel="noopener">Arquivo IFC</a>
+  </div>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const LEVELS = ["FUNDAÇÃO", "PAVIMENTO 1", "PAVIMENTO 2", "PAVIMENTO 3", "PAVIMENTO 4", "PAVIMENTO 5"];
+const NIV = {"FUNDAÇÃO": "0,00", "PAVIMENTO 1": "+3,00", "PAVIMENTO 2": "+3,20", "PAVIMENTO 3": "+4,15", "PAVIMENTO 4": "+4,36", "PAVIMENTO 5": "+5,50"};
+const TIPO = {Column: "Pilar", Beam: "Viga", Footing: "Sapata"};
+const canvas = document.getElementById("c"), view = document.getElementById("view");
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 400);
+const ctl = new THREE.OrbitControls(cam, canvas); ctl.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a0, 0.95));
+const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(10, 20, 8); scene.add(sun);
+const grid = new THREE.GridHelper(30, 30, 0x8899cc, 0xc5cde8); grid.position.y = -1.22; scene.add(grid);
+const on = Object.fromEntries(LEVELS.map(l => [l, true]));
+let showArm = true, ghost = false, conc = null, arm = null, box = null;
+
+const lv = document.getElementById("levels");
+lv.insertAdjacentHTML("beforeend", LEVELS.map((l, i) => `<button data-l="${i}" aria-pressed="true">${l === "FUNDAÇÃO" ? "Fundação" : "Pav. " + l.slice(-1)}</button>`).join(""));
+lv.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const l = LEVELS[+b.dataset.l]; on[l] = !on[l]; b.setAttribute("aria-pressed", on[l]); apply();
+});
+function lvl(o) { return ((o.name || "").split("|")[2] || "").replace(/_/g, " ") || (o.parent && lvl(o.parent)) || ""; }
+function apply() {
+  [conc, arm].forEach((g, k) => g && g.traverse(o => {
+    if (!o.isMesh) return;
+    o.visible = on[lvl(o)] !== false && (k === 0 || showArm);
+    if (k === 0) { o.material.transparent = ghost; o.material.opacity = ghost ? 0.22 : 1; o.material.depthWrite = !ghost; }
+  }));
+}
+document.getElementById("bArm").onclick = e => { showArm = !showArm; e.currentTarget.setAttribute("aria-pressed", showArm); apply(); };
+document.getElementById("bConc").onclick = e => { ghost = !ghost; e.currentTarget.setAttribute("aria-pressed", ghost); apply(); };
+document.getElementById("bFit").onclick = fit;
+
+function fit() {
+  if (!box) return;
+  const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2;
+  const d = r / Math.sin(THREE.MathUtils.degToRad(cam.fov / 2)) * (cam.aspect < 1 ? 1.25 : 0.9);
+  ctl.target.copy(c); cam.position.set(c.x + d * 0.55, c.y + d * 0.45, c.z + d * 0.7); ctl.update();
+}
+function size() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+}
+new ResizeObserver(size).observe(view); size();
+
+const loadEl = document.getElementById("load");
+const loader = new THREE.GLTFLoader();
+async function get(url, label) {
+  const r = await fetch(url); const total = +r.headers.get("Content-Length") || 0;
+  const rd = r.body.getReader(); const parts = []; let n = 0;
+  for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); n += value.length;
+    loadEl.textContent = `${label}: ${(n / 1048576).toFixed(1)} MB` + (total ? ` de ${(total / 1048576).toFixed(1)} MB` : ""); }
+  const raw = new Uint8Array(n); let o = 0; for (const p of parts) { raw.set(p, o); o += p.length; }
+  const b64 = JSON.parse(new TextDecoder().decode(raw)).glb, bin = atob(b64);
+  const buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return new Promise((res, rej) => loader.parse(buf.buffer, "", g => res(g.scene), rej));
+}
+(async () => {
+  try {
+    conc = await get("concreto.json", "Concreto"); scene.add(conc);
+    conc.traverse(o => { if (o.isMesh) o.material = o.material.clone(); });
+    box = new THREE.Box3().setFromObject(conc); fit(); apply();
+    arm = await get("armaduras.json", "Armaduras"); scene.add(arm); apply();
+    loadEl.textContent = "Toque numa peça para ver o nome";
+  } catch (err) { loadEl.textContent = "Não foi possível carregar o modelo."; }
+})();
+
+// tocar numa peça
+const pick = document.getElementById("pick"), ray = new THREE.Raycaster(); let down = null, sel = null;
+canvas.addEventListener("pointerdown", e => down = [e.clientX, e.clientY]);
+canvas.addEventListener("pointerup", e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6 || !conc) return;
+  const r = canvas.getBoundingClientRect();
+  ray.setFromCamera({x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1}, cam);
+  const hit = ray.intersectObjects(conc.children, true).find(h => h.object.visible);
+  if (sel) sel.material.emissive.setHex(0);
+  if (!hit) { pick.style.display = "none"; sel = null; return; }
+  sel = hit.object; sel.material.emissive.setHex(0x553300);
+  const [t, nome, pav] = (sel.name || sel.parent.name).replace(/_/g, " ").split("|");
+  pick.textContent = "";
+  const b = document.createElement("b"); b.textContent = nome; pick.append(b, `${TIPO[t] || t} · ${pav} (nível ${NIV[pav] || ""})`);
+  pick.style.display = "block";
+});
+(function loop() { requestAnimationFrame(loop); ctl.update(); renderer.render(scene, cam); })();
+}
+</script>
+</body>
+</html>
