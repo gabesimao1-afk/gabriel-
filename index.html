@@ -55,6 +55,7 @@ button:focus-visible,a.btn:focus-visible{outline:3px solid #7fa0ff;outline-offse
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/meshoptimizer@0.20.0/meshopt_decoder.js"></script>
 <script>
 {
 const LEVELS = ["FUNDAÇÃO", "PAVIMENTO 1", "PAVIMENTO 2", "PAVIMENTO 3", "PAVIMENTO 4", "PAVIMENTO 5"];
@@ -103,23 +104,21 @@ function size() {
 new ResizeObserver(size).observe(view); size();
 
 const loadEl = document.getElementById("load");
-const loader = new THREE.GLTFLoader();
+const loader = new THREE.GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 async function get(url, label) {
   const r = await fetch(url); const total = +r.headers.get("Content-Length") || 0;
   const rd = r.body.getReader(); const parts = []; let n = 0;
   for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); n += value.length;
     loadEl.textContent = `${label}: ${(n / 1048576).toFixed(1)} MB` + (total ? ` de ${(total / 1048576).toFixed(1)} MB` : ""); }
   const raw = new Uint8Array(n); let o = 0; for (const p of parts) { raw.set(p, o); o += p.length; }
-  const b64 = JSON.parse(new TextDecoder().decode(raw)).glb, bin = atob(b64);
-  const buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-  return new Promise((res, rej) => loader.parse(buf.buffer, "", g => res(g.scene), rej));
+  return new Promise((res, rej) => loader.parse(raw.buffer, "", g => res(g.scene), rej));
 }
 (async () => {
   try {
-    conc = await get("concreto.json", "Concreto"); scene.add(conc);
+    conc = await get("concreto.glb", "Concreto"); scene.add(conc);
     conc.traverse(o => { if (o.isMesh) o.material = o.material.clone(); });
     box = new THREE.Box3().setFromObject(conc); fit(); apply();
-    arm = await get("armaduras.json", "Armaduras"); scene.add(arm); apply();
+    arm = await get("armaduras.glb", "Armaduras"); scene.add(arm); apply();
     loadEl.textContent = "Toque numa peça para ver o nome";
   } catch (err) { loadEl.textContent = "Não foi possível carregar o modelo."; }
 })();
